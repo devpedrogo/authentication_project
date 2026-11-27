@@ -2,6 +2,9 @@ package com.devpedrogo.authentication_module.service;
 
 import com.devpedrogo.authentication_module.domain.entity.RefreshToken;
 import com.devpedrogo.authentication_module.domain.entity.User;
+import com.devpedrogo.authentication_module.domain.exception.RefreshTokenExpiredException;
+import com.devpedrogo.authentication_module.domain.exception.RefreshTokenRevokedException;
+import com.devpedrogo.authentication_module.domain.exception.UserNotFoundException;
 import com.devpedrogo.authentication_module.repository.RefreshTokenRepository;
 import com.devpedrogo.authentication_module.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,8 +85,8 @@ class RefreshTokenServiceTest {
         UUID userId = UUID.randomUUID();
         when(userRepository.findById(userId)).thenReturn(Optional.empty());
 
-        RuntimeException exception = assertThrows(
-                RuntimeException.class,
+        UserNotFoundException exception = assertThrows(
+                UserNotFoundException.class,
                 () -> refreshTokenService.createRefreshToken(userId)
         );
 
@@ -104,8 +107,8 @@ class RefreshTokenServiceTest {
     void verifyExpirationDeletesAndRejectsAnExpiredToken() {
         RefreshToken token = token("expired-token", user, Instant.now().minusSeconds(1), false);
 
-        RuntimeException exception = assertThrows(
-                RuntimeException.class,
+        RefreshTokenExpiredException exception = assertThrows(
+                RefreshTokenExpiredException.class,
                 () -> refreshTokenService.verifyExpiration(token)
         );
 
@@ -118,8 +121,8 @@ class RefreshTokenServiceTest {
     void verifyExpirationRejectsARevokedToken() {
         RefreshToken token = token("revoked-token", user, Instant.now().plusSeconds(60), true);
 
-        RuntimeException exception = assertThrows(
-                RuntimeException.class,
+        RefreshTokenRevokedException exception = assertThrows(
+                RefreshTokenRevokedException.class,
                 () -> refreshTokenService.verifyExpiration(token)
         );
 
