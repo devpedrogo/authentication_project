@@ -5,7 +5,6 @@ import com.devpedrogo.authentication_module.domain.entity.User;
 import com.devpedrogo.authentication_module.repository.RefreshTokenRepository;
 import com.devpedrogo.authentication_module.repository.UserRepository;
 import com.jayway.jsonpath.JsonPath;
-import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -23,9 +22,9 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -123,9 +122,28 @@ class AuthFlowL1Test {
                         .content("""
                                 {"name":"","email":"email-invalido","password":"123"}
                                 """))
-                .andExpect(status().isBadRequest());
+                        .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.path").value(AUTH_URL + "/register"))
+                .andExpect(jsonPath("$.fieldErrors.name").exists())
+                .andExpect(jsonPath("$.fieldErrors.email").exists())
+                .andExpect(jsonPath("$.fieldErrors.password").exists());
 
         assertEquals(0, userRepository.count());
+    }
+
+    @Test
+    @DisplayName("Retorna erro padronizado para corpo JSON malformado")
+    void malformedJsonReturnsStandardBadRequestResponse() throws Exception {
+        mockMvc.perform(post(AUTH_URL + "/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value("Corpo da requisição inválido."))
+                .andExpect(jsonPath("$.path").value(AUTH_URL + "/register"));
     }
 
     @Test
@@ -133,14 +151,16 @@ class AuthFlowL1Test {
     void registerRejectsDuplicateEmail() throws Exception {
         register("duda@example.com").andExpect(status().isOk());
 
-        ServletException exception = assertThrows(ServletException.class, () ->
-                mockMvc.perform(post(AUTH_URL + "/register")
+        mockMvc.perform(post(AUTH_URL + "/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Duda","email":"duda@example.com","password":"outra-senha"}
-                                """)));
-
-        assertEquals("E-mail já cadastrado no sistema.", exception.getCause().getMessage());
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("Conflict"))
+                .andExpect(jsonPath("$.message").value("E-mail já cadastrado no sistema."))
+                .andExpect(jsonPath("$.path").value(AUTH_URL + "/register"));
         assertEquals(1, userRepository.count());
     }
 
@@ -154,20 +174,49 @@ class AuthFlowL1Test {
                         .content("""
                                 {"email":"eva@example.com","password":"senha-incorreta"}
                                 """))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.message").value("Credenciais inválidas."));
     }
 
     @Test
     @DisplayName("Rejeita refresh token que não existe")
     void refreshTokenRejectsUnknownToken() throws Exception {
-        ServletException exception = assertThrows(ServletException.class, () ->
-                mockMvc.perform(post(AUTH_URL + "/refresh-token")
+        mockMvc.perform(post(AUTH_URL + "/refresh-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"refreshToken":"token-inexistente"}
-                                """)));
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.message").value("Refresh token não encontrado no banco de dados."))
+                .andExpect(jsonPath("$.path").value(AUTH_URL + "/refresh-token"));
+    }
 
-        assertEquals("Refresh token não encontrado no banco de dados.", exception.getCause().getMessage());
+    @Test
+    @DisplayName("Retorna erro padronizado para JWT inválido")
+    void invalidJwtReturnsStandardUnauthorizedResponse() throws Exception {
+        mockMvc.perform(get("/api/v1/protected-resource")
+                        .header("Authorization", "Bearer token-invalido"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.message").value("Autenticação necessária ou token inválido."))
+                .andExpect(jsonPath("$.path").value("/api/v1/protected-resource"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    @DisplayName("Retorna erro padronizado para endpoint protegido sem autenticação")
+    void unauthenticatedRequestReturnsStandardUnauthorizedResponse() throws Exception {
+        mockMvc.perform(get("/api/v1/protected-resource"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.message").value("Autenticação necessária ou token inválido."))
+                .andExpect(jsonPath("$.path").value("/api/v1/protected-resource"));
     }
 
     private ResultActions register(String email) throws Exception {
