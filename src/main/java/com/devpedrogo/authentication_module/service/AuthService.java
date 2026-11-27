@@ -3,6 +3,9 @@ package com.devpedrogo.authentication_module.service;
 import com.devpedrogo.authentication_module.domain.entity.RefreshToken;
 import com.devpedrogo.authentication_module.domain.entity.User;
 import com.devpedrogo.authentication_module.domain.enums.UserRole;
+import com.devpedrogo.authentication_module.domain.exception.EmailAlreadyExistsException;
+import com.devpedrogo.authentication_module.domain.exception.RefreshTokenNotFoundException;
+import com.devpedrogo.authentication_module.domain.exception.UserNotFoundException;
 import com.devpedrogo.authentication_module.dto.AuthenticationResponse;
 import com.devpedrogo.authentication_module.dto.LoginRequest;
 import com.devpedrogo.authentication_module.dto.RefreshTokenRequest;
@@ -31,7 +34,7 @@ public class AuthService {
     @Transactional
     public AuthenticationResponse register(RegisterRequest request) {
         if (userRepository.existsByEmail(request.email())) {
-            throw new RuntimeException("E-mail já cadastrado no sistema.");
+            throw new EmailAlreadyExistsException();
         }
 
         User user = User.builder()
@@ -63,7 +66,7 @@ public class AuthService {
         );
 
         User user = userRepository.findByEmail(request.email())
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado."));
+                .orElseThrow(() -> new UserNotFoundException("Usuário não encontrado."));
 
         String jwtToken = jwtService.generateToken(user);
         RefreshToken refreshToken = refreshTokenService.createRefreshToken(user.getId());
@@ -86,6 +89,6 @@ public class AuthService {
                             .refreshToken(newRefreshToken.getToken())
                             .build();
                 })
-                .orElseThrow(() -> new RuntimeException("Refresh token não encontrado no banco de dados."));
+                .orElseThrow(RefreshTokenNotFoundException::new);
     }
 }
