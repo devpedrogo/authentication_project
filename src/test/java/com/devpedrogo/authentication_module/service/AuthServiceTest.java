@@ -3,6 +3,8 @@ package com.devpedrogo.authentication_module.service;
 import com.devpedrogo.authentication_module.domain.entity.RefreshToken;
 import com.devpedrogo.authentication_module.domain.entity.User;
 import com.devpedrogo.authentication_module.domain.enums.UserRole;
+import com.devpedrogo.authentication_module.domain.exception.EmailAlreadyExistsException;
+import com.devpedrogo.authentication_module.domain.exception.RefreshTokenNotFoundException;
 import com.devpedrogo.authentication_module.dto.AuthenticationResponse;
 import com.devpedrogo.authentication_module.dto.LoginRequest;
 import com.devpedrogo.authentication_module.dto.RefreshTokenRequest;
@@ -108,7 +110,10 @@ class AuthServiceTest {
         RegisterRequest request = new RegisterRequest("Ana", "ana@example.com", "password123");
         when(userRepository.existsByEmail(request.email())).thenReturn(true);
 
-        RuntimeException exception = assertThrows(RuntimeException.class, () -> authService.register(request));
+        EmailAlreadyExistsException exception = assertThrows(
+                EmailAlreadyExistsException.class,
+                () -> authService.register(request)
+        );
 
         assertEquals("E-mail já cadastrado no sistema.", exception.getMessage());
     }
@@ -156,8 +161,8 @@ class AuthServiceTest {
     void refreshTokenRejectsUnknownToken() {
         when(refreshTokenRepository.findByToken("unknown")).thenReturn(Optional.empty());
 
-        RuntimeException exception = assertThrows(
-                RuntimeException.class,
+        RefreshTokenNotFoundException exception = assertThrows(
+                RefreshTokenNotFoundException.class,
                 () -> authService.refreshToken(new RefreshTokenRequest("unknown"))
         );
 
