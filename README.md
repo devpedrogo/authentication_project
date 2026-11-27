@@ -11,12 +11,12 @@ API de autenticação com Spring Boot, PostgreSQL e tokens JWT. Permite cadastra
 
 Defina as variáveis de ambiente antes de iniciar a aplicação:
 
-| Variável | Descrição |
-| --- | --- |
-| `DB_URL` | URL JDBC do PostgreSQL, por exemplo `jdbc:postgresql://localhost:5432/authentication_db` |
-| `DB_USER` | Usuário do banco |
-| `DB_PASSWORD` | Senha do banco |
-| `JWT_SECRET` | Chave usada para assinar os tokens |
+| Variável      | Descrição                                                                                |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| `DB_URL`      | URL JDBC do PostgreSQL, por exemplo `jdbc:postgresql://localhost:5432/authentication_db` |
+| `DB_USER`     | Usuário do banco                                                                         |
+| `DB_PASSWORD` | Senha do banco                                                                           |
+| `JWT_SECRET`  | Chave usada para assinar os tokens                                                       |
 
 O banco informado em `DB_URL` deve existir. As tabelas são criadas pelo Flyway ao iniciar a aplicação. Configure uma chave `JWT_SECRET` própria e segura, especialmente fora do ambiente local. 🔒
 
@@ -40,10 +40,10 @@ A API fica disponível em `http://localhost:8080`. A documentação interativa e
 
 Todos os endpoints usam o prefixo `/api/v1/auth`.
 
-| Método | Rota | Descrição |
-| --- | --- | --- |
-| `POST` | `/register` | Cadastra um usuário e retorna tokens |
-| `POST` | `/login` | Autentica um usuário e retorna tokens |
+| Método | Rota             | Descrição                                |
+| ------ | ---------------- | ---------------------------------------- |
+| `POST` | `/register`      | Cadastra um usuário e retorna tokens     |
+| `POST` | `/login`         | Autentica um usuário e retorna tokens    |
 | `POST` | `/refresh-token` | Renova os tokens usando um refresh token |
 
 Exemplo de cadastro: ✍️
@@ -75,3 +75,44 @@ Os testes de integração exercitam os endpoints de autenticação com H2 em mem
 ```
 
 Em sistemas Unix, execute `bash .github/integration-tests/run-layer1-tests.sh`.
+
+## 🐳 Docker Compose
+
+### Requisitos
+
+- Docker
+- Docker Compose
+
+### Variáveis de ambiente
+
+Para execução local, você pode sobrescrever os valores padrão com as variáveis do terminal:
+
+```bash
+export POSTGRES_PASSWORD=sua_senha_forte
+export JWT_SECRET=sua_chave_jwt_muito_segura
+```
+
+### Executar a aplicação
+
+```bash
+docker compose up --build
+```
+
+A aplicação fica disponível em:
+
+- http://localhost:8080
+- Swagger UI: http://localhost:8080/swagger-ui/index.html
+
+### Parar a aplicação
+
+```bash
+docker compose down
+```
+
+### Ver logs
+
+```bash
+docker compose logs -f app
+```
+
+A stack executa a API e um banco PostgreSQL em containers isolados, com volume persistente para o banco de dados.
