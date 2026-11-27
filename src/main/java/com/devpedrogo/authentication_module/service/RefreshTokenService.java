@@ -3,6 +3,9 @@ package com.devpedrogo.authentication_module.service;
 
 import com.devpedrogo.authentication_module.domain.entity.RefreshToken;
 import com.devpedrogo.authentication_module.domain.entity.User;
+import com.devpedrogo.authentication_module.domain.exception.RefreshTokenExpiredException;
+import com.devpedrogo.authentication_module.domain.exception.RefreshTokenRevokedException;
+import com.devpedrogo.authentication_module.domain.exception.UserNotFoundException;
 import com.devpedrogo.authentication_module.repository.RefreshTokenRepository;
 import com.devpedrogo.authentication_module.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +29,7 @@ public class RefreshTokenService {
     @Transactional
     public RefreshToken createRefreshToken(UUID userId) {
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado com id: " + userId));
+                .orElseThrow(() -> new UserNotFoundException("Usuário não encontrado com id: " + userId));
 
         // Revoga os refresh tokens não expirados/ativos existentes para este usuário (Rotation strategy)
         refreshTokenRepository.findByUserAndRevokedFalse(user)
@@ -48,10 +51,10 @@ public class RefreshTokenService {
     public RefreshToken verifyExpiration(RefreshToken token) {
         if (token.getExpiryDate().compareTo(Instant.now()) < 0) {
             refreshTokenRepository.delete(token);
-            throw new RuntimeException("Refresh token expirado. Por favor, faça login novamente.");
+            throw new RefreshTokenExpiredException();
         }
         if (token.isRevoked()) {
-            throw new RuntimeException("Refresh token revogado. Por favor, faça login novamente.");
+            throw new RefreshTokenRevokedException();
         }
         return token;
     }
