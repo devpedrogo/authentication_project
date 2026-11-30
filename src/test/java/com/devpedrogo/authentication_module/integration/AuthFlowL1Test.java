@@ -3,7 +3,9 @@ package com.devpedrogo.authentication_module.integration;
 import com.devpedrogo.authentication_module.domain.entity.RefreshToken;
 import com.devpedrogo.authentication_module.domain.entity.User;
 import com.devpedrogo.authentication_module.repository.RefreshTokenRepository;
+import com.devpedrogo.authentication_module.repository.RevokedAccessTokenRepository;
 import com.devpedrogo.authentication_module.repository.UserRepository;
+import com.devpedrogo.authentication_module.security.JwtService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -47,10 +49,17 @@ class AuthFlowL1Test {
     private RefreshTokenRepository refreshTokenRepository;
 
     @Autowired
+    private RevokedAccessTokenRepository revokedAccessTokenRepository;
+
+    @Autowired
+    private JwtService jwtService;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @BeforeEach
     void cleanDatabase() {
+        revokedAccessTokenRepository.deleteAll();
         refreshTokenRepository.deleteAll();
         userRepository.deleteAll();
     }
@@ -219,6 +228,71 @@ class AuthFlowL1Test {
                 .andExpect(jsonPath("$.path").value("/api/v1/protected-resource"));
     }
 
+    @Test
+    @DisplayName("Logout revoga access e refresh token imediatamente")
+    void logoutRevokesAccessAndRefreshTokensImmediately() throws Exception {
+        ResultActions registration = register("logout@example.com");
+        String accessToken = accessToken(registration);
+        String refreshToken = refreshToken(registration);
+        String tokenId = jwtService.extractTokenId(accessToken);
+        assertFalse(revokedAccessTokenRepository.existsById(tokenId));
+
+        mockMvc.perform(post(AUTH_URL + "/logout")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":"%s"}
+                                """.formatted(refreshToken)))
+                .andExpect(status().isNoContent());
+
+        assertTrue(revokedAccessTokenRepository.existsById(tokenId));
+        assertTrue(refreshTokenRepository.findByToken(refreshToken).orElseThrow().isRevoked());
+
+        mockMvc.perform(get("/api/v1/protected-resource")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Autenticação necessária ou token inválido."));
+
+        mockMvc.perform(post(AUTH_URL + "/refresh-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":"%s"}
+                                """.formatted(refreshToken)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Logout não revoga refresh token pertencente a outro usuário")
+    void logoutRejectsAnotherUsersRefreshToken() throws Exception {
+        ResultActions firstRegistration = register("logout-owner@example.com");
+        ResultActions secondRegistration = register("other-owner@example.com");
+        String accessToken = accessToken(firstRegistration);
+        String anotherUsersRefreshToken = refreshToken(secondRegistration);
+
+        mockMvc.perform(post(AUTH_URL + "/logout")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":"%s"}
+                                """.formatted(anotherUsersRefreshToken)))
+                .andExpect(status().isUnauthorized());
+
+        assertFalse(revokedAccessTokenRepository.existsById(jwtService.extractTokenId(accessToken)));
+        assertFalse(refreshTokenRepository.findByToken(anotherUsersRefreshToken)
+                .orElseThrow().isRevoked());
+    }
+
+    @Test
+    @DisplayName("Logout exige access token válido")
+    void logoutRequiresValidAccessToken() throws Exception {
+        mockMvc.perform(post(AUTH_URL + "/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":"token"}
+                                """))
+                .andExpect(status().isUnauthorized());
+    }
+
     private ResultActions register(String email) throws Exception {
         return mockMvc.perform(post(AUTH_URL + "/register")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -234,6 +308,13 @@ class AuthFlowL1Test {
         return JsonPath.read(
                 result.andReturn().getResponse().getContentAsString(),
                 "$.refresh_token"
+        );
+    }
+
+    private String accessToken(ResultActions result) throws Exception {
+        return JsonPath.read(
+                result.andReturn().getResponse().getContentAsString(),
+                "$.access_token"
         );
     }
 }
