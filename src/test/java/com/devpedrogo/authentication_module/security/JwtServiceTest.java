@@ -3,15 +3,21 @@ package com.devpedrogo.authentication_module.security;
 import com.devpedrogo.authentication_module.domain.entity.User;
 import com.devpedrogo.authentication_module.domain.enums.UserRole;
 import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.Date;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -43,9 +49,34 @@ class JwtServiceTest {
         String token = jwtService.generateToken(user);
 
         assertEquals("ana@example.com", jwtService.extractUsername(token));
+        assertTrue(jwtService.extractTokenId(token) != null);
+        assertEquals(jwtService.extractTokenId(token), jwtService.getRevocationId(token));
         assertEquals(userId.toString(), jwtService.extractClaim(token, claims -> claims.get("id", String.class)));
         assertEquals("USER", jwtService.extractClaim(token, claims -> claims.get("role", String.class)));
         assertTrue(jwtService.isTokenValid(token, user));
+    }
+
+    @Test
+    @DisplayName("Gera identificador seguro para token legado sem JTI")
+    void legacyTokenUsesFingerprintAsRevocationId() {
+        String secret = "VGhpc0lzQVN0YWJsZVRlc3RTZWNyZXRLZXlGb3JKV1RTaWduaW5n";
+        User user = User.builder()
+                .id(UUID.randomUUID())
+                .email("ana@example.com")
+                .role(UserRole.USER)
+                .build();
+        Date now = new Date();
+        String token = Jwts.builder()
+                .subject(user.getUsername())
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + 60_000))
+                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret)))
+                .compact();
+
+        assertNull(jwtService.extractTokenId(token));
+        assertTrue(jwtService.isTokenValid(token, user));
+        assertNotEquals(token, jwtService.getRevocationId(token));
+        assertEquals(64, jwtService.getRevocationId(token).length());
     }
 
     @Test
