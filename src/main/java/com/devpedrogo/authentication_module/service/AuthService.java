@@ -30,6 +30,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
     private final AuthenticationManager authenticationManager;
+    private final AccessTokenRevocationService accessTokenRevocationService;
 
     @Transactional
     public AuthenticationResponse register(RegisterRequest request) {
@@ -90,5 +91,11 @@ public class AuthService {
                             .build();
                 })
                 .orElseThrow(RefreshTokenNotFoundException::new);
+    }
+
+    @Transactional
+    public void logout(String accessToken, String refreshToken, User user) {
+        refreshTokenService.revokeToken(refreshToken, user.getId());
+        accessTokenRevocationService.revoke(accessToken);
     }
 }
