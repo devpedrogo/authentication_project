@@ -45,6 +45,7 @@ Todos os endpoints usam o prefixo `/api/v1/auth`.
 | `POST` | `/register`      | Cadastra um usuário e retorna tokens     |
 | `POST` | `/login`         | Autentica um usuário e retorna tokens    |
 | `POST` | `/refresh-token` | Renova os tokens usando um refresh token |
+| `POST` | `/logout`        | Revoga a sessão e invalida o access token atual |
 
 Exemplo de cadastro: ✍️
 
@@ -59,6 +60,16 @@ Exemplo de cadastro: ✍️
 O login recebe `email` e `password`. A renovação recebe `refreshToken`. As respostas de autenticação incluem `access_token` e `refresh_token`. 🎟️
 
 O access token expira em 15 minutos e o refresh token em 7 dias. ⏱️
+
+Para fazer logout, envie o access token no cabeçalho `Authorization: Bearer <access_token>` e o refresh token da sessão no corpo:
+
+```json
+{
+  "refreshToken": "<refresh_token>"
+}
+```
+
+O logout revoga os dois tokens no servidor. O `jti` do access token fica bloqueado até sua expiração; registros expirados são removidos periodicamente.
 
 ## 🧪 Testes
 
