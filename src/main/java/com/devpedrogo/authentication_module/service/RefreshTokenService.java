@@ -4,6 +4,7 @@ package com.devpedrogo.authentication_module.service;
 import com.devpedrogo.authentication_module.domain.entity.RefreshToken;
 import com.devpedrogo.authentication_module.domain.entity.User;
 import com.devpedrogo.authentication_module.domain.exception.RefreshTokenExpiredException;
+import com.devpedrogo.authentication_module.domain.exception.RefreshTokenNotFoundException;
 import com.devpedrogo.authentication_module.domain.exception.RefreshTokenRevokedException;
 import com.devpedrogo.authentication_module.domain.exception.UserNotFoundException;
 import com.devpedrogo.authentication_module.repository.RefreshTokenRepository;
@@ -66,5 +67,15 @@ public class RefreshTokenService {
                     rt.setRevoked(true);
                     refreshTokenRepository.save(rt);
                 });
+    }
+
+    @Transactional
+    public void revokeToken(String token, UUID userId) {
+        RefreshToken refreshToken = refreshTokenRepository.findByToken(token)
+                .filter(candidate -> candidate.getUser().getId().equals(userId))
+                .orElseThrow(RefreshTokenNotFoundException::new);
+
+        refreshToken.setRevoked(true);
+        refreshTokenRepository.save(refreshToken);
     }
 }
