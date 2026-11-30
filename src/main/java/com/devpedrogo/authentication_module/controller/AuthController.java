@@ -1,5 +1,6 @@
 package com.devpedrogo.authentication_module.controller;
 
+import com.devpedrogo.authentication_module.domain.entity.User;
 import com.devpedrogo.authentication_module.dto.AuthenticationResponse;
 import com.devpedrogo.authentication_module.dto.LoginRequest;
 import com.devpedrogo.authentication_module.dto.RefreshTokenRequest;
@@ -7,7 +8,9 @@ import com.devpedrogo.authentication_module.dto.RegisterRequest;
 import com.devpedrogo.authentication_module.service.AuthService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -30,5 +33,16 @@ public class AuthController {
     @PostMapping("/refresh-token")
     public ResponseEntity<AuthenticationResponse> refreshToken(@Valid @RequestBody RefreshTokenRequest request) {
         return ResponseEntity.ok(authService.refreshToken(request));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
+            @Valid @RequestBody RefreshTokenRequest request,
+            @AuthenticationPrincipal User user
+    ) {
+        String accessToken = authorization.substring("Bearer ".length());
+        authService.logout(accessToken, request.refreshToken(), user);
+        return ResponseEntity.noContent().build();
     }
 }
