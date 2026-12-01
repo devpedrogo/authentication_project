@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.util.Optional;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -156,6 +157,57 @@ class AuthFlowL1Test {
     }
 
     @Test
+    @DisplayName("Rejeita login com e-mail sem cadastro")
+    void loginRejectsUnknownEmail() throws Exception {
+        mockMvc.perform(post(AUTH_URL + "/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"desconhecido@example.com","password":"senha-segura-123"}
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value("Credenciais inválidas."));
+    }
+
+    @Test
+    @DisplayName("Valida campos obrigatórios de login, refresh e logout")
+    void loginAndRefreshRejectInvalidPayloadsWithConsistentErrors() throws Exception {
+        mockMvc.perform(post(AUTH_URL + "/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"","password":""}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.fieldErrors.email").exists())
+                .andExpect(jsonPath("$.fieldErrors.password").exists());
+
+        mockMvc.perform(post(AUTH_URL + "/refresh-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":" "}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.fieldErrors.refreshToken").exists());
+    }
+
+    @Test
+    @DisplayName("Logout valida o refresh token depois de autenticar o access token")
+    void logoutRejectsInvalidPayloadAfterAuthentication() throws Exception {
+        String accessToken = accessToken(register("invalid-logout@example.com"));
+        mockMvc.perform(post(AUTH_URL + "/logout")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":""}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.fieldErrors.refreshToken").exists());
+    }
+
+    @Test
     @DisplayName("Rejeita cadastro com e-mail já utilizado")
     void registerRejectsDuplicateEmail() throws Exception {
         register("duda@example.com").andExpect(status().isOk());
@@ -202,6 +254,43 @@ class AuthFlowL1Test {
                 .andExpect(jsonPath("$.error").value("Unauthorized"))
                 .andExpect(jsonPath("$.message").value("Refresh token não encontrado no banco de dados."))
                 .andExpect(jsonPath("$.path").value(AUTH_URL + "/refresh-token"));
+    }
+
+    @Test
+    @DisplayName("Rejeita refresh token expirado e revogado")
+    void refreshTokenRejectsExpiredAndRevokedTokens() throws Exception {
+        String expiredToken = refreshToken(register("expired@example.com"));
+        RefreshToken expired = refreshTokenRepository.findByToken(expiredToken).orElseThrow();
+        expired.setExpiryDate(Instant.parse("2000-01-01T00:00:00Z"));
+        refreshTokenRepository.save(expired);
+        refreshTokenRepository.flush();
+        assertTrue(refreshTokenRepository.findByToken(expiredToken)
+                .orElseThrow().getExpiryDate().isBefore(Instant.now()));
+
+        mockMvc.perform(post(AUTH_URL + "/refresh-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":"%s"}
+                                """.formatted(expiredToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value(
+                        "Refresh token expirado. Por favor, faça login novamente."
+                ));
+
+        String revokedToken = refreshToken(register("revoked@example.com"));
+        RefreshToken revoked = refreshTokenRepository.findByToken(revokedToken).orElseThrow();
+        revoked.setRevoked(true);
+        refreshTokenRepository.save(revoked);
+
+        mockMvc.perform(post(AUTH_URL + "/refresh-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":"%s"}
+                                """.formatted(revokedToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value(
+                        "Refresh token revogado. Por favor, faça login novamente."
+                ));
     }
 
     @Test
@@ -291,6 +380,22 @@ class AuthFlowL1Test {
                                 {"refreshToken":"token"}
                                 """))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Swagger UI e OpenAPI documentam todas as rotas de autenticação")
+    void swaggerDocumentsAllAuthenticationRoutes() throws Exception {
+        mockMvc.perform(get("/swagger-ui/index.html"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/register'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/refresh-token'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post").exists())
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
     }
 
     private ResultActions register(String email) throws Exception {
