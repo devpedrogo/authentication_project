@@ -395,7 +395,15 @@ class AuthFlowL1Test {
                 .andExpect(jsonPath("$.paths['/api/v1/auth/refresh-token'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
-                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.paths['/api/v1/auth/register'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/refresh-token'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.security[0].bearerAuth").isEmpty())
+                .andExpect(jsonPath("$.components.schemas.RegisterRequest.properties.password.description").exists())
+                .andExpect(jsonPath("$.components.schemas.AuthenticationResponse.properties.access_token.description").exists())
+                .andExpect(jsonPath("$.components.schemas.ApiErrorResponse.properties.fieldErrors.description").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/register'].post.responses['409'].content['*/*'].schema.$ref").exists());
     }
 
     private ResultActions register(String email) throws Exception {
