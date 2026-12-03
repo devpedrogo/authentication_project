@@ -71,6 +71,34 @@ Para fazer logout, envie o access token no cabeçalho `Authorization: Bearer <ac
 
 O logout revoga os dois tokens no servidor. O `jti` do access token fica bloqueado até sua expiração; registros expirados são removidos periodicamente.
 
+### Minha conta
+
+As rotas abaixo usam o prefixo `/api/v1/users/me` e exigem um access token válido no cabeçalho `Authorization: Bearer <access_token>`.
+
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| `PATCH` | `/api/v1/users/me` | Atualiza o nome do usuário autenticado |
+| `PATCH` | `/api/v1/users/me/password` | Altera a senha e encerra as sessões existentes |
+
+Exemplo de atualização do nome:
+
+```json
+{
+  "name": "Ana Souza"
+}
+```
+
+Exemplo de alteração da senha:
+
+```json
+{
+  "currentPassword": "senhaAtual123",
+  "newPassword": "novaSenha456"
+}
+```
+
+A nova senha precisa ter ao menos 6 caracteres. A senha atual é validada antes da alteração; em caso de sucesso, a nova senha é armazenada com BCrypt, todos os refresh tokens ativos são revogados e a versão de sessão é incrementada para invalidar imediatamente os access tokens anteriores. O usuário precisa fazer login novamente.
+
 ## 🧪 Testes
 
 ```powershell
