@@ -71,6 +71,7 @@ public class JwtService {
         if (userDetails instanceof User user) {
             extraClaims.put("id", user.getId().toString());
             extraClaims.put("role", user.getRole().name());
+            extraClaims.put("tokenVersion", user.getTokenVersion());
         }
 
         return Jwts.builder()
@@ -85,8 +86,17 @@ public class JwtService {
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
         final String username = extractUsername(token);
-        return username.equals(userDetails.getUsername())
-                && !isTokenExpired(token);
+        if (!username.equals(userDetails.getUsername()) || isTokenExpired(token)) {
+            return false;
+        }
+        if (userDetails instanceof User user) {
+            Integer tokenVersion = extractClaim(token, claims -> {
+                Integer version = claims.get("tokenVersion", Integer.class);
+                return version == null ? 0 : version;
+            });
+            return tokenVersion == user.getTokenVersion();
+        }
+        return true;
     }
 
     private boolean isTokenExpired(String token) {
