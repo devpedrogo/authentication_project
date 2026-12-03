@@ -1,6 +1,7 @@
 package com.devpedrogo.authentication_module.controller;
 
 import com.devpedrogo.authentication_module.domain.exception.EmailAlreadyExistsException;
+import com.devpedrogo.authentication_module.domain.exception.InvalidCurrentPasswordException;
 import com.devpedrogo.authentication_module.domain.exception.RefreshTokenExpiredException;
 import com.devpedrogo.authentication_module.domain.exception.RefreshTokenNotFoundException;
 import com.devpedrogo.authentication_module.domain.exception.RefreshTokenRevokedException;
@@ -63,6 +64,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiErrorResponse> handleAccessDenied(HttpServletRequest request) {
         return response(HttpStatus.FORBIDDEN, "Acesso negado.", request);
+    }
+
+    @ExceptionHandler(InvalidCurrentPasswordException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidCurrentPassword(
+            InvalidCurrentPasswordException exception,
+            HttpServletRequest request
+    ) {
+        return response(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
