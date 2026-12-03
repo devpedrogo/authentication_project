@@ -53,6 +53,11 @@ class JwtServiceTest {
         assertEquals(jwtService.extractTokenId(token), jwtService.getRevocationId(token));
         assertEquals(userId.toString(), jwtService.extractClaim(token, claims -> claims.get("id", String.class)));
         assertEquals("USER", jwtService.extractClaim(token, claims -> claims.get("role", String.class)));
+        Integer tokenVersion = jwtService.extractClaim(
+                token,
+                claims -> claims.get("tokenVersion", Integer.class)
+        );
+        assertEquals(0, tokenVersion.intValue());
         assertTrue(jwtService.isTokenValid(token, user));
     }
 
@@ -96,6 +101,21 @@ class JwtServiceTest {
         String token = jwtService.generateToken(tokenOwner);
 
         assertFalse(jwtService.isTokenValid(token, anotherUser));
+    }
+
+    @Test
+    @DisplayName("Invalida access token quando a versão de sessão do usuário muda")
+    void tokenIsInvalidAfterUserTokenVersionChanges() {
+        User user = User.builder()
+                .id(UUID.randomUUID())
+                .email("ana@example.com")
+                .role(UserRole.USER)
+                .build();
+        String token = jwtService.generateToken(user);
+
+        user.setTokenVersion(user.getTokenVersion() + 1);
+
+        assertFalse(jwtService.isTokenValid(token, user));
     }
 
     @Test

@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -383,6 +384,186 @@ class AuthFlowL1Test {
     }
 
     @Test
+    @DisplayName("Usuário autenticado altera o próprio nome")
+    void authenticatedUserCanUpdateOwnName() throws Exception {
+        ResultActions registration = register("rename@example.com");
+        String accessToken = accessToken(registration);
+        User registeredUser = userRepository.findByEmail("rename@example.com").orElseThrow();
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"  Ana Souza  "}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(registeredUser.getId().toString()))
+                .andExpect(jsonPath("$.name").value("Ana Souza"))
+                .andExpect(jsonPath("$.email").value("rename@example.com"))
+                .andExpect(jsonPath("$.password").doesNotExist());
+
+        assertEquals("Ana Souza", userRepository.findById(registeredUser.getId()).orElseThrow().getName());
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Sem token"}
+                                """))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Rejeita nome vazio ou acima do limite")
+    void updateNameRejectsInvalidValues() throws Exception {
+        String accessToken = accessToken(register("invalid-name@example.com"));
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":" "}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.name").exists());
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"%s\"}".formatted("a".repeat(256))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.name").exists());
+    }
+
+    @Test
+    @DisplayName("Troca senha e invalida todas as sessões existentes")
+    void changePasswordRevokesAllExistingSessions() throws Exception {
+        ResultActions registration = register("password-change@example.com");
+        String firstAccessToken = accessToken(registration);
+        String firstRefreshToken = refreshToken(registration);
+
+        ResultActions login = mockMvc.perform(post(AUTH_URL + "/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"password-change@example.com","password":"%s"}
+                                """.formatted(PASSWORD)))
+                .andExpect(status().isOk());
+        String currentAccessToken = accessToken(login);
+        String currentRefreshToken = refreshToken(login);
+
+        mockMvc.perform(patch("/api/v1/users/me/password")
+                        .header("Authorization", "Bearer " + currentAccessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"%s","newPassword":"nova-senha-456"}
+                                """.formatted(PASSWORD)))
+                .andExpect(status().isNoContent());
+
+        User updatedUser = userRepository.findByEmail("password-change@example.com").orElseThrow();
+        assertTrue(passwordEncoder.matches("nova-senha-456", updatedUser.getPassword()));
+        assertFalse(passwordEncoder.matches(PASSWORD, updatedUser.getPassword()));
+        assertEquals(1, updatedUser.getTokenVersion());
+        assertTrue(refreshTokenRepository.findByToken(currentRefreshToken).orElseThrow().isRevoked());
+        assertTrue(refreshTokenRepository.findByToken(firstRefreshToken).orElseThrow().isRevoked());
+
+        mockMvc.perform(get("/api/v1/protected-resource")
+                        .header("Authorization", "Bearer " + currentAccessToken))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/protected-resource")
+                        .header("Authorization", "Bearer " + firstAccessToken))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post(AUTH_URL + "/refresh-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"refreshToken":"%s"}
+                                """.formatted(currentRefreshToken)))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post(AUTH_URL + "/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"password-change@example.com","password":"%s"}
+                                """.formatted(PASSWORD)))
+                .andExpect(status().isUnauthorized());
+
+        ResultActions newLogin = mockMvc.perform(post(AUTH_URL + "/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"password-change@example.com","password":"nova-senha-456"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token").isNotEmpty())
+                .andExpect(jsonPath("$.refresh_token").isNotEmpty());
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .header("Authorization", "Bearer " + accessToken(newLogin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Sessão renovada"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Sessão renovada"));
+    }
+
+    @Test
+    @DisplayName("Senha atual incorreta não altera senha nem invalida sessão")
+    void changePasswordRejectsIncorrectCurrentPasswordWithoutSideEffects() throws Exception {
+        ResultActions registration = register("wrong-current-password@example.com");
+        String accessToken = accessToken(registration);
+        String refreshToken = refreshToken(registration);
+        User userBefore = userRepository.findByEmail("wrong-current-password@example.com").orElseThrow();
+        int tokenVersion = userBefore.getTokenVersion();
+
+        mockMvc.perform(patch("/api/v1/users/me/password")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"senha-errada","newPassword":"nova-senha-456"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value("A senha atual está incorreta."));
+
+        User userAfter = userRepository.findById(userBefore.getId()).orElseThrow();
+        assertEquals(tokenVersion, userAfter.getTokenVersion());
+        assertTrue(passwordEncoder.matches(PASSWORD, userAfter.getPassword()));
+        assertFalse(refreshTokenRepository.findByToken(refreshToken).orElseThrow().isRevoked());
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Ainda autenticado"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Ainda autenticado"));
+    }
+
+    @Test
+    @DisplayName("Troca de senha valida tamanho e campos obrigatórios")
+    void changePasswordRejectsInvalidRequest() throws Exception {
+        String accessToken = accessToken(register("invalid-password@example.com"));
+
+        mockMvc.perform(patch("/api/v1/users/me/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"senha-segura-123","newPassword":"nova-senha-456"}
+                                """))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(patch("/api/v1/users/me/password")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"","newPassword":"123"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.currentPassword").exists())
+                .andExpect(jsonPath("$.fieldErrors.newPassword").exists());
+    }
+
+    @Test
     @DisplayName("Swagger UI e OpenAPI documentam todas as rotas de autenticação")
     void swaggerDocumentsAllAuthenticationRoutes() throws Exception {
         mockMvc.perform(get("/swagger-ui/index.html"))
@@ -394,6 +575,8 @@ class AuthFlowL1Test {
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/refresh-token'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/users/me'].patch").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/users/me/password'].patch").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
                 .andExpect(jsonPath("$.paths['/api/v1/auth/register'].post.security").doesNotExist())
@@ -403,7 +586,12 @@ class AuthFlowL1Test {
                 .andExpect(jsonPath("$.components.schemas.RegisterRequest.properties.password.description").exists())
                 .andExpect(jsonPath("$.components.schemas.AuthenticationResponse.properties.access_token.description").exists())
                 .andExpect(jsonPath("$.components.schemas.ApiErrorResponse.properties.fieldErrors.description").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/auth/register'].post.responses['409'].content['*/*'].schema.$ref").exists());
+                .andExpect(jsonPath("$.paths['/api/v1/auth/register'].post.responses['409'].content['*/*'].schema.$ref").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/users/me'].patch.security[0].bearerAuth").isEmpty())
+                .andExpect(jsonPath("$.paths['/api/v1/users/me/password'].patch.security[0].bearerAuth").isEmpty())
+                .andExpect(jsonPath("$.components.schemas.UpdateNameRequest.properties.name.description").exists())
+                .andExpect(jsonPath("$.components.schemas.ChangePasswordRequest.properties.currentPassword.description").exists())
+                .andExpect(jsonPath("$.components.schemas.ChangePasswordRequest.properties.newPassword.description").exists());
     }
 
     private ResultActions register(String email) throws Exception {
