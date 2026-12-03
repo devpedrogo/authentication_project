@@ -48,6 +48,10 @@ public class User implements UserDetails {
     @Column(nullable = false)
     private boolean accountNonLocked = true;
 
+    @Builder.Default
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
